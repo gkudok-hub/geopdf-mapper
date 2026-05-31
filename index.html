@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<!-- saved from url=(0058)file:///C:/Users/gkudo/Downloads/geopdf-area-mapper_1.html -->
+<html lang="ja"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>GeoPDF 面積計測</title>
+<script src="./geopdf-area-mapper.html_files/proj4.js.ダウンロード"></script>
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: #1e3a5f;
+    --accent: #00d4aa;
+    --accent2: #0080ff;
+    --danger: #ff4757;
+    --warn: #ffa502;
+    --text: #e8f4f8;
+    --text-dim: #6b8fa8;
+    --wp-color: #00d4aa;
+    --radius: 10px;
+    --font-mono: 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Helvetica Neue', Arial, sans-serif; }
+
+  /* ===== LAYOUT ===== */
+  #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  #header { flex: 0 0 auto; background: var(--surface); border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; align-items: center; gap: 10px; z-index: 10; }
+  #header h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.05em; color: var(--accent); flex: 1; }
+  #main { flex: 1; position: relative; overflow: hidden; }
+  #footer { flex: 0 0 auto; background: var(--surface); border-top: 1px solid var(--border); padding: 8px 10px; z-index: 10; }
+
+  /* ===== MAP CANVAS ===== */
+  #map-container {
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 39px, #1a2235 39px, #1a2235 40px),
+                repeating-linear-gradient(90deg, transparent, transparent 39px, #1a2235 39px, #1a2235 40px);
+    background-color: #0d1520;
+    overflow: hidden; cursor: grab;
+    touch-action: none;
+  }
+  #map-container.grabbing { cursor: grabbing; }
+  #map-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+  #overlay-canvas { position: absolute; top: 0; left: 0; pointer-events: none; transform-origin: 0 0; }
+
+  /* ===== GPS DOT ===== */
+  #gps-dot {
+    position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+    pointer-events: none; display: none; z-index: 20;
+  }
+  #gps-dot::before {
+    content: ''; position: absolute; inset: 0; border-radius: 50%;
+    background: radial-gradient(circle, #00d4aa 0%, #00d4aa88 60%, transparent 100%);
+    animation: gps-pulse 2s ease-in-out infinite;
+  }
+  #gps-dot::after {
+    content: ''; position: absolute; inset: 4px; border-radius: 50%;
+    background: #00d4aa; box-shadow: 0 0 8px #00d4aa;
+  }
+  @keyframes gps-pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(2.5); opacity: 0; }
+  }
+
+  /* ===== UPLOAD ZONE ===== */
+  #upload-zone {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px;
+    background: #0a0e1a; z-index: 5;
+  }
+  #upload-zone .upload-icon { font-size: 48px; opacity: 0.4; }
+  #upload-zone p { font-size: 13px; color: var(--text-dim); text-align: center; line-height: 1.6; max-width: 240px; }
+  #upload-btn {
+    background: var(--accent); color: #000; font-weight: 700;
+    padding: 12px 28px; border-radius: 8px; border: none;
+    font-size: 14px; cursor: pointer; letter-spacing: 0.05em;
+  }
+  #file-input { display: none; }
+
+  /* ===== BOTTOM TOOLBAR ===== */
+  #toolbar { display: flex; gap: 6px; align-items: stretch; }
+  .tb-btn {
+    flex: 1; padding: 9px 4px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--surface2);
+    color: var(--text); font-size: 11px; font-weight: 600;
+    cursor: pointer; text-align: center; line-height: 1.3;
+    letter-spacing: 0.03em; transition: background 0.15s, border-color 0.15s;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  }
+  .tb-btn:active { opacity: 0.7; }
+  .tb-btn.primary { background: var(--accent); color: #000; border-color: var(--accent); }
+  .tb-btn.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+  .tb-btn.warn { background: var(--warn); color: #000; border-color: var(--warn); }
+  .tb-btn:disabled { opacity: 0.35; pointer-events: none; }
+  .tb-icon { font-size: 18px; line-height: 1; }
+
+  /* ===== INFO PANEL ===== */
+  #info-panel {
+    position: absolute; bottom: 0; left: 0; right: 0; z-index: 30;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 14px; display: none; max-height: 55vh; overflow-y: auto;
+  }
+  #info-panel.open { display: block; }
+  #info-panel h2 { font-size: 13px; color: var(--accent); letter-spacing: 0.08em; margin-bottom: 10px; text-transform: uppercase; }
+  .wp-list { list-style: none; display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .wp-item {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface2); border-radius: 8px;
+    padding: 7px 10px; font-size: 12px; font-family: var(--font-mono);
+    border: 1px solid var(--border);
+  }
+  .wp-num { color: var(--accent); font-weight: 700; min-width: 22px; }
+  .wp-coord { flex: 1; color: var(--text-dim); font-size: 11px; }
+  .wp-del { color: var(--danger); background: none; border: none; font-size: 16px; cursor: pointer; padding: 0 2px; line-height: 1; }
+
+  /* ===== AREA RESULT ===== */
+  #area-result {
+    background: linear-gradient(135deg, #00d4aa22, #0080ff22);
+    border: 1px solid var(--accent); border-radius: 10px;
+    padding: 14px; text-align: center; margin-top: 4px;
+  }
+  #area-result .label { font-size: 11px; color: var(--text-dim); letter-spacing: 0.1em; text-transform: uppercase; }
+  #area-result .value { font-size: 28px; font-weight: 700; color: var(--accent); font-family: var(--font-mono); margin: 4px 0; }
+  #area-result .sub { font-size: 12px; color: var(--text-dim); }
+
+  /* ===== GPS STATUS ===== */
+  #gps-status {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--text-dim); font-family: var(--font-mono);
+    overflow: hidden;
+  }
+  #gps-dot-status { width: 8px; height: 8px; border-radius: 50%; background: #444; flex-shrink: 0; }
+  #gps-dot-status.active { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: blink 1.5s infinite; }
+  #gps-dot-status.error { background: var(--danger); }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  #gps-coords { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ===== SCALE BAR ===== */
+  #scale-bar {
+    position: absolute; bottom: 10px; right: 10px; z-index: 15;
+    background: #0008; border-radius: 4px; padding: 4px 8px;
+    font-size: 10px; color: var(--text-dim); font-family: var(--font-mono);
+    display: none;
+  }
+
+  /* ===== ZOOM BUTTONS ===== */
+  #zoom-controls {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 4px; z-index: 15;
+  }
+  .zoom-btn {
+    width: 36px; height: 36px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 20px; font-weight: 300;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    line-height: 1;
+  }
+  .zoom-btn:active { background: var(--surface2); }
+
+  /* ===== TOAST ===== */
+  #toast {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%) translateY(-60px);
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 8px 16px; border-radius: 20px;
+    font-size: 12px; z-index: 50; transition: transform 0.3s ease;
+    white-space: nowrap; pointer-events: none;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+  #toast.success { border-color: var(--accent); color: var(--accent); }
+  #toast.error { border-color: var(--danger); color: var(--danger); }
+
+  /* ===== LOADING ===== */
+  #loading {
+    position: absolute; inset: 0; background: #0a0e1acc; z-index: 40;
+    display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  }
+  #loading.show { display: flex; }
+  .spinner { width: 36px; height: 36px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading p { font-size: 13px; color: var(--text-dim); }
+
+  /* ===== NO-GEO MESSAGE ===== */
+  #no-geo-msg {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: #ff475733; border: 1px solid var(--danger);
+    color: var(--danger); padding: 6px 14px; border-radius: 20px;
+    font-size: 11px; z-index: 20; display: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- HEADER -->
+  <div id="header">
+    <h1>GeoPDF 面積計測</h1>
+    <div id="gps-status">
+      <div id="gps-dot-status"></div>
+      <span id="gps-coords">GPS未取得</span>
+    </div>
+  </div>
+
+  <!-- MAIN MAP AREA -->
+  <div id="main">
+    <div id="map-container">
+      <canvas id="map-canvas"></canvas>
+      <canvas id="overlay-canvas"></canvas>
+      <div id="gps-dot"></div>
+      <div id="upload-zone">
+        <div class="upload-icon">🗺</div>
+        <p>GeoPDFファイルを読み込んで<br>地図を表示します</p>
+        <button class="tb-btn primary upload-btn-big" onclick="document.getElementById(&#39;file-input&#39;).click()">
+          GeoPDFを開く
+        </button>
+        <input type="file" id="file-input" accept=".pdf,application/pdf">
+        <p style="font-size:11px; color:#3a5a78; margin-top:8px;">対応: 国土地理院 GeoPDF など</p>
+      </div>
+    </div>
+
+    <!-- ZOOM CONTROLS -->
+    <div id="zoom-controls">
+      <div class="zoom-btn" id="btn-zoom-in">+</div>
+      <div class="zoom-btn" id="btn-zoom-out">−</div>
+    </div>
+
+    <div id="scale-bar"></div>
+    <div id="no-geo-msg">⚠ 位置情報が利用できません</div>
+    <div id="loading"><div class="spinner"></div><p id="loading-text">読み込み中...</p></div>
+    <div id="toast"></div>
+
+    <!-- INFO PANEL (slides up) -->
+    <div id="info-panel">
+      <h2>ウェイポイント一覧</h2>
+      <ul class="wp-list" id="wp-list"></ul>
+      <div id="area-result" style="display:none">
+        <div class="label">囲まれた面積</div>
+        <div class="value" id="area-value">--</div>
+        <div class="sub" id="area-sub"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER TOOLBAR -->
+  <div id="footer">
+    <div id="toolbar">
+      <button class="tb-btn" id="btn-open" onclick="document.getElementById(&#39;file-input&#39;).click()">
+        <span class="tb-icon">📁</span>開く
+      </button>
+      <button class="tb-btn primary" id="btn-wp" disabled="">
+        <span class="tb-icon">⊕</span>WP追加
+      </button>
+      <button class="tb-btn warn" id="btn-list" disabled="">
+        <span class="tb-icon">☰</span>一覧
+      </button>
+      <button class="tb-btn" id="btn-area" disabled="">
+        <span class="tb-icon">△</span>面積
+      </button>
+      <button class="tb-btn danger" id="btn-clear" disabled="">
+        <span class="tb-icon">✕</span>リセット
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- PDF.js CDN -->
+<script src="./geopdf-area-mapper.html_files/pdf.min.mjs" type="module"></script>
+
+<script type="module">
+// ===== PDF.js setup =====
+import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
+
+// ===== STATE =====
+const state = {
+  geoTransform: null,   // { projString, bbox, pageW, pageH, toLatLng }
+  waypoints: [],        // [{lat, lng, px, py, label}]
+  gpsCurrent: null,     // {lat, lng}
+  gpsWatchId: null,
+  mapLoaded: false,
+  panX: 0, panY: 0,
+  scale: 1,
+  baseScale: 1,
+  imgW: 0, imgH: 0,
+  // touch
+  lastTouches: null,
+  dragging: false,
+  dragStart: {x:0, y:0, px:0, py:0},
+};
+
+// ===== DOM =====
+const mapContainer = document.getElementById('map-container');
+const mapCanvas = document.getElementById('map-canvas');
+const overlayCanvas = document.getElementById('overlay-canvas');
+const gpsDot = document.getElementById('gps-dot');
+const uploadZone = document.getElementById('upload-zone');
+const fileInput = document.getElementById('file-input');
+const loading = document.getElementById('loading');
+const loadingText = document.getElementById('loading-text');
+const toast = document.getElementById('toast');
+const noGeoMsg = document.getElementById('no-geo-msg');
+const scaleBar = document.getElementById('scale-bar');
+const infoPanel = document.getElementById('info-panel');
+const wpListEl = document.getElementById('wp-list');
+const areaResult = document.getElementById('area-result');
+const areaValue = document.getElementById('area-value');
+const areaSub = document.getElementById('area-sub');
+const gpsCoords = document.getElementById('gps-coords');
+const gpsDotStatus = document.getElementById('gps-dot-status');
+const ctx = mapCanvas.getContext('2d');
+const octx = overlayCanvas.getContext('2d');
+
+// ===== BUTTONS =====
+const btnWp = document.getElementById('btn-wp');
+const btnList = document.getElementById('btn-list');
+const btnArea = document.getElementById('btn-area');
+const btnClear = document.getElementById('btn-clear');
+
+// ===== TOAST =====
+let toastTimer;
+function showToast(msg, type='', duration=2200) {
+  toast.textContent = msg;
+  toast.className = 'show ' + type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.className = ''; }, duration);
+}
+
+// ===== LOADING =====
+function showLoading(msg='読み込み中...') { loadingText.textContent = msg; loading.classList.add('show'); }
+function hideLoading() { loading.classList.remove('show'); }
+
+// ===== GEOTRANSFORM =====
+// GeoPDFのViewport情報からピクセル↔地理座標変換を構築
+function parseGeoTransform(viewport) {
+  // viewport.transform = [a,b,c,d,e,f] => PDF coordinate to canvas
+  // We need the geo-referencing info embedded in the PDF
+  // Returned from metadata parsing
+  return viewport;
+}
+
+// ===== PDF GEOPDF PARSER =====
+async function loadGeoPDF(file) {
+  showLoading('GeoPDFを解析中...');
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const page = await pdf.getPage(1);
+
+    // --- Try to extract geo-referencing ---
+    // Method 1: Viewport + Metadata
+    let geoInfo = null;
+
+    // Check for OGC GeoPDF metadata (standard)
+    try {
+      const metadata = await pdf.getMetadata();
+      // Some PDFs embed geo info in XMP metadata
+    } catch(e) {}
+
+    // Method 2: Check page viewport for known geoPDF transform
+    // The standard GeoPDF (OGC) stores LPTS (latlong point to page coordinates)
+    // in the page's /VP (viewport) array in the PDF structure
+    // We access it via the low-level API
+    let geoTransform = null;
+
+    try {
+      // Access raw page dict for /VP or /LGIDict (Terrago GeoPDF)
+      const pageRef = page.ref;
+      // Try OGC GeoPDF structure via internal API
+      const rawPage = await page._transport.getPage(page._pageIndex);
+    } catch(e) {}
+
+    // Try to get from page.getViewport and calculate
+    // For Geospatial PDFs (ISO 32000 / Adobe extension)
+    let projInfo = null;
+    try {
+      // Some PDF.js versions expose this
+      const ops = await page.getOperatorList();
+    } catch(e) {}
+
+    // --- Render the page ---
+    loadingText.textContent = 'ページをレンダリング中...';
+
+    const viewport = page.getViewport({ scale: 1 });
+    const renderScale = Math.min(
+      (window.innerWidth * 1.5) / viewport.width,
+      (window.innerHeight * 1.5) / viewport.height,
+      3.0
+    );
+    const scaledViewport = page.getViewport({ scale: renderScale });
+
+    mapCanvas.width = scaledViewport.width;
+    mapCanvas.height = scaledViewport.height;
+    overlayCanvas.width = scaledViewport.width;
+    overlayCanvas.height = scaledViewport.height;
+
+    await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+
+    state.imgW = scaledViewport.width;
+    state.imgH = scaledViewport.height;
+
+    // ---- Parse GeoReference from PDF internal structure ----
+    // Try to extract via getJSActions or annotation-based geo info
+    geoTransform = await extractGeoTransform(page, pdf, scaledViewport, renderScale);
+
+    state.geoTransform = geoTransform;
+    state.mapLoaded = true;
+
+    // Fit to screen
+    fitToScreen();
+    uploadZone.style.display = 'none';
+    scaleBar.style.display = 'block';
+
+    enableButtons();
+    updateOverlay();
+
+    if (geoTransform) {
+      showToast('GeoPDF読み込み完了 (地理座標あり)', 'success');
+    } else {
+      showToast('地図読み込み完了 (地理座標なし - マニュアルモード)', '', 3000);
+    }
+
+    startGPS();
+  } catch(e) {
+    console.error(e);
+    showToast('PDFの読み込みに失敗しました: ' + e.message, 'error', 4000);
+  }
+  hideLoading();
+}
+
+// ===== GEO TRANSFORM EXTRACTION =====
+async function extractGeoTransform(page, pdf, scaledViewport, renderScale) {
+  // Attempt to read OGC Best Practice GeoPDF or Adobe Geospatial PDF
+  // These embed control points in the PDF page dictionary
+
+  // Strategy: try to get structured data via pdf.js internal transport
+  try {
+    // PDF.js internal - attempt to get page object
+    const transport = page._transport;
+    if (transport && transport._pdfInfo) {
+      // Try getting raw page data
+    }
+  } catch(e) {}
+
+  // Try parseGeoRefFromAnnotations
+  try {
+    const annots = await page.getAnnotations();
+    for (const ann of annots) {
+      if (ann.subtype === 'Viewport' || ann.geoViewport) {
+        // Parse geo viewport
+      }
+    }
+  } catch(e) {}
+
+  // Try: Extract from custom page properties via hack
+  // Many GeoPDFs store data in /Resources/XObject or /Metadata
+  try {
+    // Use structuredClone workaround to access raw page dict via internal API
+    const raw = page._pageInfo || page.commonObjs;
+  } catch(e) {}
+
+  // ---- Direct binary parsing approach ----
+  // We'll try to find LPTS or NEATLINE or GeoTIFF-style registration points
+  // by reading the original PDF bytes
+  try {
+    const geoRef = await parseGeoPDFBinary(pdf);
+    if (geoRef) {
+      // Build transform function
+      return buildTransformFromControlPoints(geoRef, scaledViewport, renderScale);
+    }
+  } catch(e) {
+    console.warn('Binary geo parse failed:', e);
+  }
+
+  return null;
+}
+
+// ===== BINARY PDF GEO PARSER =====
+async function parseGeoPDFBinary(pdf) {
+  // Access the raw PDF data through pdf.js
+  // Look for OGC GeoPDF structure: /GPTS (geographic points) and /LPTS (page points)
+  try {
+    // Get all pages structure
+    const numPages = pdf.numPages;
+    const page = await pdf.getPage(1);
+
+    // Try to access internal page structure
+    // pdf.js exposes _transport which has messageHandler
+    const transport = pdf._transport;
+    if (!transport) return null;
+
+    // Attempt: Get page dict via internal message
+    // This works in some versions
+    let pageDict = null;
+    try {
+      // Modern PDF.js internal API
+      pageDict = await transport.getPageDict(0);
+    } catch(e) {
+      try {
+        pageDict = await transport.messageHandler.sendWithPromise('GetPage', { pageIndex: 0 });
+      } catch(e2) {}
+    }
+
+    if (pageDict) {
+      return extractFromPageDict(pageDict);
+    }
+  } catch(e) {
+    console.warn('pageDict access failed:', e);
+  }
+  return null;
+}
+
+function extractFromPageDict(dict) {
+  // Look for /VP (Viewport) array which contains geo info in OGC GeoPDF
+  // /VP -> [{/Type /Viewport, /BBox [...], /Measure { /Subtype /GEO, /GPTS [...], /LPTS [...], /GCS {...} }}]
+  if (!dict) return null;
+
+  const vp = dict.VP || dict['/VP'];
+  if (!vp) return null;
+
+  // Parse viewport entries
+  const vpArr = Array.isArray(vp) ? vp : [vp];
+  for (const viewport of vpArr) {
+    const measure = viewport.Measure || viewport['/Measure'];
+    if (!measure) continue;
+
+    const gpts = measure.GPTS || measure['/GPTS'];
+    const lpts = measure.LPTS || measure['/LPTS'];
+
+    if (gpts && lpts && gpts.length >= 8) {
+      // Convert to control point pairs
+      // GPTS: [lat1,lon1, lat2,lon2, ...] (geographic)
+      // LPTS: [x1,y1, x2,y2, ...] (fractional page coords 0-1)
+      const controlPoints = [];
+      for (let i = 0; i < gpts.length; i += 2) {
+        controlPoints.push({
+          lat: gpts[i], lng: gpts[i+1],
+          px: lpts[i], py: lpts[i+1]
+        });
+      }
+      return { controlPoints, measure };
+    }
+  }
+  return null;
+}
+
+function buildTransformFromControlPoints(geoRef, scaledViewport, renderScale) {
+  const { controlPoints } = geoRef;
+  // LPTS values are 0-1 fractional, convert to pixel coords
+  const pageW = scaledViewport.width;
+  const pageH = scaledViewport.height;
+
+  // Use first 4 control points for affine transform
+  // cp.px, cp.py are fractional (0-1), with origin at bottom-left in PDF space
+  const pts = controlPoints.slice(0, 4).map(cp => ({
+    lat: cp.lat, lng: cp.lng,
+    // PDF page coords: origin bottom-left, Y increases upward
+    // Canvas coords: origin top-left, Y increases downward
+    px: cp.px * pageW,
+    py: (1 - cp.py) * pageH
+  }));
+
+  // Build bilinear interpolation / affine transform
+  // For simplicity, use two-point linear transform (good enough for small areas)
+  const p0 = pts[0], p2 = pts[2];
+  const dPx = p2.px - p0.px, dPy = p2.py - p0.py;
+  const dLat = p2.lat - p0.lat, dLng = p2.lng - p0.lng;
+
+  return {
+    controlPoints: pts,
+    toLatLng: (px, py) => {
+      // Affine: solve using all 4 points via least squares
+      return affinePxToLatLng(pts, px, py);
+    },
+    toPixel: (lat, lng) => {
+      return affineLatLngToPx(pts, lat, lng);
+    },
+    pageW, pageH
+  };
+}
+
+// ===== AFFINE TRANSFORM (least squares) =====
+function affinePxToLatLng(pts, px, py) {
+  if (pts.length < 3) {
+    // Fallback: linear interpolation
+    const p0 = pts[0], p1 = pts[1];
+    const t = (px - p0.px) / (p1.px - p0.px || 1);
+    return { lat: p0.lat + t*(p1.lat-p0.lat), lng: p0.lng + t*(p1.lng-p0.lng) };
+  }
+  // Solve: [lat,lng] = A * [px, py, 1]
+  // Use 4-point bilinear
+  const n = Math.min(pts.length, 4);
+  // Build system: lat = a*px + b*py + c, lng = d*px + e*py + f
+  // Using pseudo-inverse for overdetermined system
+  const A = pts.slice(0,n).map(p => [p.px, p.py, 1]);
+  const bLat = pts.slice(0,n).map(p => p.lat);
+  const bLng = pts.slice(0,n).map(p => p.lng);
+  const [a,b,c] = leastSquares3(A, bLat);
+  const [d,e,f] = leastSquares3(A, bLng);
+  return { lat: a*px + b*py + c, lng: d*px + e*py + f };
+}
+
+function affineLatLngToPx(pts, lat, lng) {
+  const n = Math.min(pts.length, 4);
+  const A = pts.slice(0,n).map(p => [p.lat, p.lng, 1]);
+  const bPx = pts.slice(0,n).map(p => p.px);
+  const bPy = pts.slice(0,n).map(p => p.py);
+  const [a,b,c] = leastSquares3(A, bPx);
+  const [d,e,f] = leastSquares3(A, bPy);
+  return { px: a*lat + b*lng + c, py: d*lat + e*lng + f };
+}
+
+function leastSquares3(A, b) {
+  // Normal equations for Ax=b, A is n×3
+  // ATA x = ATb
+  const n = A.length;
+  let ATA = [[0,0,0],[0,0,0],[0,0,0]];
+  let ATb = [0,0,0];
+  for (let i=0;i<n;i++) {
+    for (let r=0;r<3;r++) for (let c=0;c<3;c++) ATA[r][c] += A[i][r]*A[i][c];
+    for (let r=0;r<3;r++) ATb[r] += A[i][r]*b[i];
+  }
+  return solveLinear3(ATA, ATb);
+}
+
+function solveLinear3(M, b) {
+  // Gaussian elimination 3x3
+  const m = M.map((r,i) => [...r, b[i]]);
+  for (let col=0;col<3;col++) {
+    let maxRow=col;
+    for (let r=col+1;r<3;r++) if (Math.abs(m[r][col])>Math.abs(m[maxRow][col])) maxRow=r;
+    [m[col],m[maxRow]]=[m[maxRow],m[col]];
+    if (Math.abs(m[col][col])<1e-12) continue;
+    for (let r=0;r<3;r++) if (r!==col) {
+      const f = m[r][col]/m[col][col];
+      for (let c=col;c<=3;c++) m[r][c] -= f*m[col][c];
+    }
+  }
+  return [m[0][3]/m[0][0], m[1][3]/m[1][1], m[2][3]/m[2][2]];
+}
+
+// ===== VIEWPORT / PAN / ZOOM =====
+function fitToScreen() {
+  const cw = mapContainer.clientWidth;
+  const ch = mapContainer.clientHeight;
+  const sx = cw / state.imgW, sy = ch / state.imgH;
+  state.baseScale = Math.min(sx, sy) * 0.95;
+  state.scale = state.baseScale;
+  state.panX = (cw - state.imgW * state.scale) / 2;
+  state.panY = (ch - state.imgH * state.scale) / 2;
+  applyTransform();
+}
+
+function applyTransform() {
+  const t = `translate(${state.panX}px, ${state.panY}px) scale(${state.scale})`;
+  mapCanvas.style.transform = t;
+  overlayCanvas.style.transform = t;
+  updateOverlay();
+  updateScaleBar();
+  updateGPSDotPosition();
+}
+
+function clampPan() {
+  const cw = mapContainer.clientWidth, ch = mapContainer.clientHeight;
+  const iw = state.imgW * state.scale, ih = state.imgH * state.scale;
+  const margin = 80;
+  state.panX = Math.min(margin, Math.max(cw - iw - margin, state.panX));
+  state.panY = Math.min(margin, Math.max(ch - ih - margin, state.panY));
+}
+
+// ===== SCALE BAR =====
+function updateScaleBar() {
+  if (!state.geoTransform || !state.mapLoaded) { scaleBar.style.display='none'; return; }
+  // Calculate meters per pixel at current scale
+  const gt = state.geoTransform;
+  const ctr = gt.toLatLng(gt.pageW/2, gt.pageH/2);
+  const right = gt.toLatLng(gt.pageW/2 + 100, gt.pageH/2);
+  const metersPerHundredPx = haversine(ctr.lat, ctr.lng, right.lat, right.lng);
+  const metersPerScreenPx = metersPerHundredPx / 100 / state.scale;
+  // Pick nice scale bar length
+  const targets = [1,2,5,10,20,50,100,200,500,1000,2000,5000,10000];
+  const screenPxTarget = 80;
+  const mTarget = metersPerScreenPx * screenPxTarget;
+  let best = targets[0];
+  for (const t of targets) { if (t <= mTarget) best = t; else break; }
+  const barPx = best / metersPerScreenPx;
+  const label = best >= 1000 ? (best/1000)+'km' : best+'m';
+  scaleBar.style.display = 'block';
+  scaleBar.innerHTML = `<div style="border-bottom:2px solid #6b8fa8;border-left:2px solid #6b8fa8;border-right:2px solid #6b8fa8;height:6px;width:${barPx.toFixed(0)}px;margin-bottom:3px"></div>${label}`;
+}
+
+// ===== GPS =====
+function startGPS() {
+  if (!navigator.geolocation) {
+    noGeoMsg.style.display = 'block';
+    gpsDotStatus.className = 'error';
+    gpsCoords.textContent = 'GPS非対応';
+    return;
+  }
+  if (state.gpsWatchId) navigator.geolocation.clearWatch(state.gpsWatchId);
+  state.gpsWatchId = navigator.geolocation.watchPosition(
+    pos => {
+      const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+      state.gpsCurrent = { lat, lng };
+      gpsDotStatus.className = 'active';
+      gpsCoords.textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      updateGPSDotPosition();
+    },
+    err => {
+      gpsDotStatus.className = 'error';
+      gpsCoords.textContent = 'GPS: ' + (err.code === 1 ? '権限なし' : err.code === 2 ? '位置不明' : 'タイムアウト');
+      noGeoMsg.style.display = 'block';
+      setTimeout(() => noGeoMsg.style.display='none', 3000);
+    },
+    { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+  );
+}
+
+function updateGPSDotPosition() {
+  if (!state.gpsCurrent || !state.geoTransform || !state.mapLoaded) {
+    gpsDot.style.display = 'none'; return;
+  }
+  const { lat, lng } = state.gpsCurrent;
+  const { px, py } = state.geoTransform.toPixel(lat, lng);
+  // Check bounds
+  if (px < 0 || px > state.imgW || py < 0 || py > state.imgH) {
+    gpsDot.style.display = 'none'; return;
+  }
+  const screenX = px * state.scale + state.panX;
+  const screenY = py * state.scale + state.panY;
+  gpsDot.style.display = 'block';
+  gpsDot.style.left = screenX + 'px';
+  gpsDot.style.top = screenY + 'px';
+}
+
+// ===== WAYPOINT OPERATIONS =====
+function addWaypoint() {
+  let lat, lng;
+  if (state.gpsCurrent) {
+    lat = state.gpsCurrent.lat;
+    lng = state.gpsCurrent.lng;
+  } else {
+    // If no GPS, add center of current view as fallback
+    showToast('GPS位置を取得中です。しばらくお待ちください。', 'error', 3000);
+    return;
+  }
+
+  // Check if geo transform available; if not, store as pixel coords
+  let px, py;
+  if (state.geoTransform) {
+    const p = state.geoTransform.toPixel(lat, lng);
+    px = p.px; py = p.py;
+  } else {
+    // Map center as proxy
+    px = state.imgW / 2; py = state.imgH / 2;
+  }
+
+  const n = state.waypoints.length + 1;
+  state.waypoints.push({ lat, lng, px, py, label: 'WP' + n });
+  updateOverlay();
+  updateWPList();
+  updateButtons();
+  showToast(`WP${n} 追加: ${lat.toFixed(5)}, ${lng.toFixed(5)}`, 'success');
+}
+
+function removeWaypoint(i) {
+  state.waypoints.splice(i, 1);
+  // Renumber
+  state.waypoints.forEach((w, idx) => w.label = 'WP' + (idx+1));
+  updateOverlay();
+  updateWPList();
+  updateButtons();
+  updateArea();
+}
+
+function clearAll() {
+  if (state.waypoints.length === 0) return;
+  if (!confirm(`ウェイポイントを全て削除しますか？(${state.waypoints.length}件)`)) return;
+  state.waypoints = [];
+  updateOverlay();
+  updateWPList();
+  updateButtons();
+  areaResult.style.display = 'none';
+}
+
+// ===== OVERLAY DRAWING =====
+function updateOverlay() {
+  const W = overlayCanvas.width, H = overlayCanvas.height;
+  octx.clearRect(0, 0, W, H);
+  const wps = state.waypoints;
+  if (wps.length === 0) return;
+
+  const R = 7;
+  // Draw polygon fill if 3+ points
+  if (wps.length >= 3) {
+    octx.beginPath();
+    octx.moveTo(wps[0].px, wps[0].py);
+    for (let i=1;i<wps.length;i++) octx.lineTo(wps[i].px, wps[i].py);
+    octx.closePath();
+    octx.fillStyle = 'rgba(0, 212, 170, 0.15)';
+    octx.fill();
+    octx.strokeStyle = 'rgba(0, 212, 170, 0.8)';
+    octx.lineWidth = 2 / state.scale;
+    octx.setLineDash([6/state.scale, 3/state.scale]);
+    octx.stroke();
+    octx.setLineDash([]);
+  }
+
+  // Draw lines between waypoints
+  if (wps.length >= 2) {
+    octx.beginPath();
+    octx.moveTo(wps[0].px, wps[0].py);
+    for (let i=1;i<wps.length;i++) octx.lineTo(wps[i].px, wps[i].py);
+    if (wps.length >= 3) octx.closePath();
+    octx.strokeStyle = '#00d4aa';
+    octx.lineWidth = 1.5 / state.scale;
+    octx.stroke();
+  }
+
+  // Draw waypoint markers
+  const r = R / state.scale;
+  const fontSize = Math.max(10, 12 / state.scale);
+  for (let i=0;i<wps.length;i++) {
+    const w = wps[i];
+    // Outer glow
+    octx.beginPath(); octx.arc(w.px, w.py, r*1.6, 0, Math.PI*2);
+    octx.fillStyle = 'rgba(0,212,170,0.2)'; octx.fill();
+    // Circle
+    octx.beginPath(); octx.arc(w.px, w.py, r, 0, Math.PI*2);
+    octx.fillStyle = '#0a0e1a'; octx.fill();
+    octx.strokeStyle = '#00d4aa'; octx.lineWidth = 1.5/state.scale; octx.stroke();
+    // Number
+    octx.fillStyle = '#00d4aa';
+    octx.font = `bold ${fontSize}px sans-serif`;
+    octx.textAlign = 'center'; octx.textBaseline = 'middle';
+    octx.fillText(i+1, w.px, w.py);
+  }
+}
+
+// ===== AREA CALCULATION =====
+// Shoelace formula in geographic coordinates → convert to m²
+function calcArea() {
+  const wps = state.waypoints;
+  if (wps.length < 3) { showToast('面積計算には3点以上必要です', 'error'); return; }
+
+  // Use the geodesic polygon area (approximate for small areas)
+  // Shoelace on projected coordinates
+  let areaM2 = 0;
+
+  // Convert all points to a local metric projection using first point as origin
+  const lat0 = wps[0].lat, lng0 = wps[0].lng;
+  const R = 6371000; // Earth radius in meters
+  const toXY = (lat, lng) => ({
+    x: (lng - lng0) * Math.PI/180 * R * Math.cos(lat0 * Math.PI/180),
+    y: (lat - lat0) * Math.PI/180 * R
+  });
+
+  const pts = wps.map(w => toXY(w.lat, w.lng));
+  // Shoelace
+  let sum = 0;
+  const n = pts.length;
+  for (let i=0;i<n;i++) {
+    const j = (i+1)%n;
+    sum += pts[i].x * pts[j].y;
+    sum -= pts[j].x * pts[i].y;
+  }
+  areaM2 = Math.abs(sum) / 2;
+
+  showArea(areaM2);
+  openInfoPanel();
+}
+
+function showArea(m2) {
+  areaResult.style.display = 'block';
+  let val, unit, sub;
+  if (m2 >= 10000) {
+    val = (m2 / 10000).toFixed(4);
+    unit = ' ha';
+    sub = `${m2.toFixed(1)} m²  /  ${(m2/1000000).toFixed(6)} km²`;
+  } else {
+    val = m2.toFixed(1);
+    unit = ' m²';
+    sub = `${(m2/10000).toFixed(6)} ha  /  ${(m2/1000000).toFixed(8)} km²`;
+  }
+  areaValue.textContent = val + unit;
+  areaSub.textContent = sub;
+}
+
+function updateArea() {
+  if (state.waypoints.length >= 3) calcAreaSilent();
+  else areaResult.style.display = 'none';
+}
+
+function calcAreaSilent() {
+  const wps = state.waypoints;
+  if (wps.length < 3) return;
+  const lat0 = wps[0].lat, lng0 = wps[0].lng;
+  const R = 6371000;
+  const toXY = (lat, lng) => ({
+    x: (lng - lng0) * Math.PI/180 * R * Math.cos(lat0 * Math.PI/180),
+    y: (lat - lat0) * Math.PI/180 * R
+  });
+  const pts = wps.map(w => toXY(w.lat, w.lng));
+  let sum = 0;
+  const n = pts.length;
+  for (let i=0;i<n;i++) { const j=(i+1)%n; sum += pts[i].x*pts[j].y - pts[j].x*pts[i].y; }
+  showArea(Math.abs(sum)/2);
+}
+
+// ===== WAYPOINT LIST =====
+function updateWPList() {
+  wpListEl.innerHTML = '';
+  state.waypoints.forEach((w, i) => {
+    const li = document.createElement('li');
+    li.className = 'wp-item';
+    li.innerHTML = `
+      <span class="wp-num">${i+1}</span>
+      <span class="wp-coord">${w.lat.toFixed(6)},<br>${w.lng.toFixed(6)}</span>
+      <button class="wp-del" onclick="removeWP(${i})" title="削除">&#10005;</button>
+    `;
+    // Tap to center on waypoint
+    li.addEventListener('click', e => { if(e.target.tagName!=='BUTTON') centerOnWP(w); });
+    wpListEl.appendChild(li);
+  });
+}
+
+function centerOnWP(w) {
+  const cw = mapContainer.clientWidth, ch = mapContainer.clientHeight;
+  state.panX = cw/2 - w.px * state.scale;
+  state.panY = ch/2 - w.py * state.scale;
+  clampPan();
+  applyTransform();
+}
+
+window.removeWP = removeWaypoint;
+
+// ===== INFO PANEL =====
+function openInfoPanel() {
+  updateWPList();
+  updateArea();
+  infoPanel.classList.add('open');
+}
+function closeInfoPanel() { infoPanel.classList.remove('open'); }
+
+// ===== BUTTONS =====
+function enableButtons() {
+  btnWp.disabled = false;
+  btnList.disabled = false;
+  btnClear.disabled = false;
+}
+
+function updateButtons() {
+  btnArea.disabled = state.waypoints.length < 3;
+  btnClear.disabled = state.waypoints.length === 0 && !state.mapLoaded;
+  btnList.disabled = !state.mapLoaded;
+}
+
+// ===== HAVERSINE DISTANCE =====
+function haversine(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const dLat = (lat2-lat1)*Math.PI/180, dLng = (lng2-lng1)*Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// ===== TOUCH / MOUSE EVENTS =====
+// --- Mouse ---
+mapContainer.addEventListener('mousedown', e => {
+  if (!state.mapLoaded) return;
+  state.dragging = true;
+  state.dragStart = { x: e.clientX, y: e.clientY, px: state.panX, py: state.panY };
+  mapContainer.classList.add('grabbing');
+});
+window.addEventListener('mousemove', e => {
+  if (!state.dragging) return;
+  state.panX = state.dragStart.px + (e.clientX - state.dragStart.x);
+  state.panY = state.dragStart.py + (e.clientY - state.dragStart.y);
+  clampPan();
+  applyTransform();
+});
+window.addEventListener('mouseup', () => { state.dragging=false; mapContainer.classList.remove('grabbing'); });
+
+mapContainer.addEventListener('wheel', e => {
+  if (!state.mapLoaded) return;
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.15 : 0.87;
+  zoomAt(e.clientX, e.clientY, factor);
+}, { passive: false });
+
+// --- Touch ---
+mapContainer.addEventListener('touchstart', e => {
+  if (!state.mapLoaded) return;
+  if (e.touches.length === 1) {
+    state.dragging = true;
+    state.lastTouches = null;
+    state.dragStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, px: state.panX, py: state.panY };
+  } else if (e.touches.length === 2) {
+    state.dragging = false;
+    state.lastTouches = e.touches;
+  }
+  e.preventDefault();
+}, { passive: false });
+
+mapContainer.addEventListener('touchmove', e => {
+  if (!state.mapLoaded) return;
+  e.preventDefault();
+  if (e.touches.length === 1 && state.dragging) {
+    state.panX = state.dragStart.px + (e.touches[0].clientX - state.dragStart.x);
+    state.panY = state.dragStart.py + (e.touches[0].clientY - state.dragStart.y);
+    clampPan();
+    applyTransform();
+  } else if (e.touches.length === 2 && state.lastTouches) {
+    const t0 = e.touches[0], t1 = e.touches[1];
+    const prev0 = state.lastTouches[0], prev1 = state.lastTouches[1];
+    const prevDist = Math.hypot(prev1.clientX-prev0.clientX, prev1.clientY-prev0.clientY);
+    const newDist = Math.hypot(t1.clientX-t0.clientX, t1.clientY-t0.clientY);
+    const factor = newDist / (prevDist || 1);
+    const cx = (t0.clientX + t1.clientX) / 2;
+    const cy = (t0.clientY + t1.clientY) / 2;
+    zoomAt(cx, cy, factor);
+    state.lastTouches = e.touches;
+  }
+}, { passive: false });
+
+mapContainer.addEventListener('touchend', e => {
+  if (e.touches.length === 0) { state.dragging=false; state.lastTouches=null; }
+  else if (e.touches.length === 1) {
+    state.lastTouches = null;
+    state.dragStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, px: state.panX, py: state.panY };
+  }
+}, { passive: false });
+
+function zoomAt(cx, cy, factor) {
+  const minScale = state.baseScale * 0.5;
+  const maxScale = state.baseScale * 20;
+  const newScale = Math.min(maxScale, Math.max(minScale, state.scale * factor));
+  const actualFactor = newScale / state.scale;
+  state.panX = cx - actualFactor * (cx - state.panX);
+  state.panY = cy - actualFactor * (cy - state.panY);
+  state.scale = newScale;
+  clampPan();
+  applyTransform();
+}
+
+document.getElementById('btn-zoom-in').addEventListener('click', () => {
+  const cx = mapContainer.clientWidth/2, cy = mapContainer.clientHeight/2;
+  zoomAt(cx, cy, 1.5);
+});
+document.getElementById('btn-zoom-out').addEventListener('click', () => {
+  const cx = mapContainer.clientWidth/2, cy = mapContainer.clientHeight/2;
+  zoomAt(cx, cy, 1/1.5);
+});
+
+// ===== BUTTON EVENTS =====
+btnWp.addEventListener('click', addWaypoint);
+btnList.addEventListener('click', () => {
+  if (infoPanel.classList.contains('open')) closeInfoPanel();
+  else openInfoPanel();
+});
+btnArea.addEventListener('click', () => { calcArea(); openInfoPanel(); });
+btnClear.addEventListener('click', clearAll);
+
+// Close panel on map tap
+mapContainer.addEventListener('click', () => {
+  if (infoPanel.classList.contains('open')) closeInfoPanel();
+});
+
+// ===== FILE INPUT =====
+fileInput.addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  fileInput.value = '';
+  await loadGeoPDF(file);
+});
+
+// ===== INITIAL STATE =====
+updateButtons();
+
+// ===== DEBUG: Manual geo-referencing dialog =====
+// If GeoPDF parsing fails, user can manually enter reference points
+window.manualGeoRef = function() {
+  const msg = `手動ジオリファレンスを設定します。\n` +
+    `地図上の2点の座標を入力してください。\n\n` +
+    `点1 - 緯度 (小数度):`;
+  const lat1 = parseFloat(prompt(msg));
+  const lng1 = parseFloat(prompt('点1 - 経度 (小数度):'));
+  const lat2 = parseFloat(prompt('点2 - 緯度 (小数度):'));
+  const lng2 = parseFloat(prompt('点2 - 経度 (小数度):'));
+  if ([lat1,lng1,lat2,lng2].some(isNaN)) { alert('無効な値です'); return; }
+  // User taps the corresponding pixel positions
+  alert('次に地図上で点1の位置をタップしてください');
+  let tapCount = 0;
+  const pts = [{lat:lat1,lng:lng1},{lat:lat2,lng:lng2}];
+  const taps = [];
+  const handler = e => {
+    const rect = mapContainer.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const px = (screenX - state.panX) / state.scale;
+    const py = (screenY - state.panY) / state.scale;
+    taps.push({px, py});
+    tapCount++;
+    if (tapCount === 1) {
+      alert('次に地図上で点2の位置をタップしてください');
+    } else {
+      mapContainer.removeEventListener('click', handler);
+      const controlPoints = [
+        { lat:pts[0].lat, lng:pts[0].lng, px:taps[0].px, py:taps[0].py },
+        { lat:pts[1].lat, lng:pts[1].lng, px:taps[1].px, py:taps[1].py },
+      ];
+      state.geoTransform = {
+        controlPoints,
+        toLatLng: (px,py) => affinePxToLatLng(controlPoints, px, py),
+        toPixel: (lat,lng) => affineLatLngToPx(controlPoints, lat, lng),
+        pageW: state.imgW, pageH: state.imgH
+      };
+      scaleBar.style.display = 'block';
+      updateGPSDotPosition();
+      updateScaleBar();
+      showToast('ジオリファレンス設定完了', 'success');
+    }
+  };
+  mapContainer.addEventListener('click', handler);
+};
+</script>
+
+<!-- Manual georef button (hidden, accessible via long press on header) -->
+<script>
+let headerPressTimer;
+document.getElementById('header').addEventListener('touchstart', () => {
+  headerPressTimer = setTimeout(() => {
+    if (window.state && window.state.mapLoaded && !window.state.geoTransform) {
+      if (confirm('地理座標が検出されませんでした。手動でジオリファレンスを設定しますか？')) {
+        manualGeoRef();
+      }
+    }
+  }, 1500);
+});
+document.getElementById('header').addEventListener('touchend', () => clearTimeout(headerPressTimer));
+</script>
+
+
+</body></html>
